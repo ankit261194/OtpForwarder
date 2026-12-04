@@ -25,10 +25,10 @@
       "name": "Ankit Gallery VIP",
       "tagline": "Zero-Cost Unlimited Cloud Gallery & WhatsApp Organizer",
       "description": "Enterprise-grade private gallery for Nokia G42 5G. 100% zero-click background sync to Telegram CDN, WhatsApp group media auto-detector, 10-second instant HLS streaming without downloading, 1-click master 4K download, and zero-knowledge AES-256 encrypted vault.",
-      "versionName": "1.2.2",
-      "versionCode": 6,
-      "sizeBytes": 20770234,
-      "sizeDisplay": "20.8 MB",
+      "versionName": "1.3.0",
+      "versionCode": 7,
+      "sizeBytes": 20835770,
+      "sizeDisplay": "19.9 MB",
       "category": "Tools & Utilities",
       "rating": 5.0,
       "downloadsCount": "5,000+",
@@ -39,11 +39,11 @@
       "isFeatured": true,
       "isVip": true,
       "changelog": [
-        "100% फुल स्क्रीन लॉगिन/साइनअप (Zero Popups)",
-        "बैक करने पर बैक (No Accidental Exit)",
-        "क्लीनर में असली वीडियो प्ले व ऑडियो सपोर्ट",
-        "फोटो व वीडियो एडिटिंग टूल्स (Crop, Rotate, Filter, Trim)",
-        "100% जीरो-क्लिक ऑटोमैटिक क्लाउड सिंक"
+        "100% Zero Popups — हर चीज़ के लिए अलग फुल स्क्रीन",
+        "Unified Single Account — क्लाउड व प्राइवेट सेफ एक साथ",
+        "Video Player, Trimmer, Editor, Slideshow & Vault 100% Crash-Free",
+        "Real Vault Cloud Sync & Scoped Storage Backup Export",
+        "Safe Back Navigation on all screens"
       ],
       "screenshots": [
         "https://raw.githubusercontent.com/ankit261194/OtpForwarder/main/assets/icons/com_example_luminagallery.png"
