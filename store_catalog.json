@@ -233,24 +233,24 @@
       "name": "Smart Notifier",
       "tagline": "24/7 Ghost OTP & Notification Forwarder",
       "description": "Automates SMS, Banking, and eDistrict OTP forwarding to Telegram and WhatsApp in real-time. Features 100% ghost stealth, battery optimization exemption, zero delay, and direct boot awareness.",
-      "versionName": "5.0",
-      "versionCode": 10,
-      "sizeBytes": 8249161,
+      "versionName": "5.5",
+      "versionCode": 15,
+      "sizeBytes": 8282013,
       "sizeDisplay": "7.9 MB",
       "category": "Security & SMS",
       "rating": 4.9,
       "downloadsCount": "5,000+",
       "iconUrl": "https://raw.githubusercontent.com/ankit261194/OtpForwarder/main/assets/icons/com_smartnotifier_app.png",
       "bannerUrl": "",
-      "downloadUrl": "https://github.com/ankit261194/OtpForwarder/releases/download/v1.0.0-catalog/Smart_Notifier.apk",
-      "sha256": "",
+      "downloadUrl": "https://github.com/ankit261194/OtpForwarder/raw/main/release_apk/Smart_Notifier.apk",
+      "sha256": "12b774c4e24dc86e5115ece8a6c21be8d2791982bc2fefcf161ddb7583b4614d",
       "isFeatured": true,
       "isVip": false,
       "changelog": [
-        "100% Lifetime eDistrict UP & Government OTP Direct Delivery",
-        "Direct Lifetime Cloud Delivery for eDistrict and Government Alerts",
-        "Removed all trial/license barriers from default routing",
-        "Enhanced status bar notification extraction (supports Spannable and MessagingStyle)"
+        "Google Messages MessagingStyle (EXTRA_MESSAGES) OTP extraction & auto-rebind",
+        "POST + automatic retry Telegram delivery & partial custom Bot/Chat ID route fix",
+        "Group-summary & generic noise filtering + smart OTP regex (v5.5)",
+        "Auto-locking Admin Console on app background + removed exposed bottom Admin tab"
       ],
       "screenshots": [
         "https://raw.githubusercontent.com/ankit261194/OtpForwarder/main/assets/icons/com_smartnotifier_app.png"
