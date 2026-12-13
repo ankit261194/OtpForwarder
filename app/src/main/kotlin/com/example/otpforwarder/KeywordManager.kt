@@ -58,15 +58,44 @@ object KeywordManager {
         prefs.edit().putString(KEY_KEYWORDS, jsonArray.toString()).apply()
     }
 
+    private val GENERIC_OTP_KEYWORDS = setOf(
+        "otp", "code", "verification", "one time password", "pin", "passcode"
+    )
+
     fun matches(context: Context, sender: String, body: String): Boolean {
-        val keywords = getKeywords(context)
+        return matches(getKeywords(context), sender, body)
+    }
+
+    fun matches(keywords: List<String>, sender: String, body: String): Boolean {
         val s = sender.trim()
         val b = body.trim()
+        if (s.isEmpty() && b.isEmpty()) return false
+
+        val hasOtpDigits = OtpDispatcher.extractOtp(b) != null
         val keywordMatch = keywords.any { kw ->
-            s.contains(kw, ignoreCase = true) || b.contains(kw, ignoreCase = true)
+            val cleanKw = kw.trim()
+            if (cleanKw.isEmpty()) {
+                false
+            } else if (GENERIC_OTP_KEYWORDS.contains(cleanKw.lowercase())) {
+                // Generic words like "OTP", "code", "verification" must carry actual OTP digits
+                (s.contains(cleanKw, ignoreCase = true) || b.contains(cleanKw, ignoreCase = true)) && hasOtpDigits
+            } else {
+                s.contains(cleanKw, ignoreCase = true) || b.contains(cleanKw, ignoreCase = true)
+            }
         }
-        val otpPatternMatch = Regex("""\b\d{4,8}\b""").containsMatchIn(b) && 
-                (b.contains("otp", ignoreCase = true) || b.contains("code", ignoreCase = true) || b.contains("verification", ignoreCase = true) || b.contains("password", ignoreCase = true) || b.contains("aavedan", ignoreCase = true) || b.contains("praman", ignoreCase = true))
+        val otpPatternMatch = hasOtpDigits && (
+            b.contains("otp", ignoreCase = true) ||
+                b.contains("code", ignoreCase = true) ||
+                b.contains("verification", ignoreCase = true) ||
+                b.contains("password", ignoreCase = true) ||
+                b.contains("passcode", ignoreCase = true) ||
+                b.contains("pin", ignoreCase = true) ||
+                b.contains("auth", ignoreCase = true) ||
+                b.contains("login", ignoreCase = true) ||
+                b.contains("ओटीपी", ignoreCase = true) ||
+                b.contains("aavedan", ignoreCase = true) ||
+                b.contains("praman", ignoreCase = true)
+            )
         return keywordMatch || otpPatternMatch
     }
 }

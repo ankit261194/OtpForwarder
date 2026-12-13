@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
         } catch (ignored: Exception) {}
 
         requestAppPermissions()
+        OtpNotificationListener.requestRebindIfPermitted(this)
 
         setContent {
             MaterialTheme(colorScheme = LuxuryDarkColorScheme) {
@@ -617,12 +618,21 @@ fun MainScreenContent(
     var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
 
-    // Instant State Refresh when returning from OS Settings
+    // Instant State Refresh when returning from OS Settings & Auto-Close Admin Console on background
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasNotificationAccess = checkNotificationAccess(context)
-                hasBatteryExemption = isIgnoringBatteryOptimizations(context)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    hasNotificationAccess = checkNotificationAccess(context)
+                    hasBatteryExemption = isIgnoringBatteryOptimizations(context)
+                    OtpNotificationListener.requestRebindIfPermitted(context)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    if (isFounderConsoleOpen) {
+                        isFounderConsoleOpen = false
+                    }
+                }
+                else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -938,19 +948,6 @@ fun MainScreenContent(
                             indicatorColor = Color(0xFF1E283D),
                             unselectedIconColor = TextSecondary,
                             unselectedTextColor = TextSecondary
-                        )
-                    )
-                    NavigationBarItem(
-                        selected = false,
-                        onClick = { isFounderConsoleOpen = true },
-                        icon = { Text("👑", fontSize = 18.sp) },
-                        label = { Text("Admin", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = AccentGold,
-                            selectedTextColor = AccentGold,
-                            indicatorColor = Color(0xFF2E240D),
-                            unselectedIconColor = AccentGold,
-                            unselectedTextColor = AccentGold
                         )
                     )
                 }
@@ -1801,15 +1798,16 @@ fun ServicesTab(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("📢 Telegram Forwarding", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AccentEmerald)
                             Spacer(modifier = Modifier.width(6.dp))
+                            val isCustomRoute = botToken.trim().isNotEmpty() || chatId.trim().isNotEmpty()
                             Surface(
-                                color = if (botToken.trim().isNotEmpty()) Color(0xFF064E3B) else Color(0xFF1E293B),
+                                color = if (isCustomRoute) Color(0xFF064E3B) else Color(0xFF1E293B),
                                 shape = RoundedCornerShape(4.dp)
                             ) {
                                 Text(
-                                    text = if (botToken.trim().isNotEmpty()) "CUSTOM BOT" else "DEFAULT SERVER",
+                                    text = if (isCustomRoute) "CUSTOM ROUTE" else "DEFAULT SERVER",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (botToken.trim().isNotEmpty()) AccentEmerald else TextSecondary,
+                                    color = if (isCustomRoute) AccentEmerald else TextSecondary,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -1840,7 +1838,8 @@ fun ServicesTab(
                             onClick = {
                                 telegramStatus = "Testing connection..."
                                 scope.launch {
-                                    val tokenToUse = botToken.trim().ifEmpty { TelegramHelper.DEFAULT_BOT_TOKEN }
+                                    val cleanBot = TelegramHelper.sanitizeBotToken(botToken)
+                                    val tokenToUse = cleanBot.ifEmpty { TelegramHelper.DEFAULT_BOT_TOKEN }
                                     val chatToUse = chatId.trim().ifEmpty { TelegramHelper.DEFAULT_CHANNEL_ID }
                                     val res = TelegramHelper.sendMessage(
                                         tokenToUse,
@@ -1859,8 +1858,10 @@ fun ServicesTab(
 
                         Button(
                             onClick = {
+                                val cleanBot = TelegramHelper.sanitizeBotToken(botToken)
+                                botToken = cleanBot
                                 prefs.edit()
-                                    .putString("bot_token", botToken.trim())
+                                    .putString("bot_token", cleanBot)
                                     .putString("chat_id", chatId.trim())
                                     .apply()
                                 Toast.makeText(context, "✅ Telegram Bot Saved!", Toast.LENGTH_SHORT).show()
@@ -1902,7 +1903,10 @@ fun ServicesTab(
                     }
                     Switch(
                         checked = isTelegram2Enabled,
-                        onCheckedChange = { isTelegram2Enabled = it }
+                        onCheckedChange = {
+                            isTelegram2Enabled = it
+                            prefs.edit().putBoolean("is_telegram_2_enabled", it).apply()
+                        }
                     )
                 }
 
@@ -1914,15 +1918,21 @@ fun ServicesTab(
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = {
-                            telegram2Status = "Testing Telegram 2..."
-                            scope.launch {
-                                val token = if (botToken2.trim().isNotEmpty()) botToken2.trim() else botToken.trim()
-                                val res = TelegramHelper.sendMessage(
-                                    token,
-                                    chatId2.trim(),
-                                    "🎉 Smart Notifier VIP: Telegram 2 connection verified!"
-                                )
-                                telegram2Status = if (res.first) "✅ Telegram 2 Connected!" else "❌ ${res.second}"
+                            val token = TelegramHelper.sanitizeBotToken(botToken2)
+                                .ifEmpty { TelegramHelper.sanitizeBotToken(botToken) }
+                            val chat2 = chatId2.trim()
+                            if (token.isEmpty() || chat2.isEmpty()) {
+                                telegram2Status = "❌ Bot Token aur Chat ID 2 dono dalein"
+                            } else {
+                                telegram2Status = "Testing Telegram 2..."
+                                scope.launch {
+                                    val res = TelegramHelper.sendMessage(
+                                        token,
+                                        chat2,
+                                        "🎉 Smart Notifier VIP: Telegram 2 connection verified!"
+                                    )
+                                    telegram2Status = if (res.first) "✅ Telegram 2 Connected!" else "❌ ${res.second}"
+                                }
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF065F46)),
@@ -1960,7 +1970,10 @@ fun ServicesTab(
                     }
                     Switch(
                         checked = isWhatsAppEnabled,
-                        onCheckedChange = { isWhatsAppEnabled = it }
+                        onCheckedChange = {
+                            isWhatsAppEnabled = it
+                            prefs.edit().putBoolean("is_whatsapp_enabled", it).apply()
+                        }
                     )
                 }
 
@@ -2014,7 +2027,9 @@ fun ServicesTab(
                     .putBoolean("low_battery_alert_enabled", isLowBatteryAlertEnabled)
 
                 // Save User's Bot Token & Chat ID unconditionally
-                editor.putString("bot_token", botToken.trim())
+                val cleanBot = TelegramHelper.sanitizeBotToken(botToken)
+                botToken = cleanBot
+                editor.putString("bot_token", cleanBot)
                 editor.putString("chat_id", chatId.trim())
 
                 editor.apply()
@@ -2615,6 +2630,21 @@ fun FounderConsoleScreen(
         onExit()
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                isAuthorized = false
+                inputPassword = ""
+                onExit()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     BackHandler(enabled = true) { handleLogout() }
 
     // If not authorized, show Full Screen Executive Login
@@ -2716,7 +2746,10 @@ fun FounderConsoleScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     OutlinedButton(
-                        onClick = onExit,
+                        onClick = {
+                            inputPassword = ""
+                            onExit()
+                        },
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, Color(0xFF334155)),
                         modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -3771,14 +3804,16 @@ fun SettingToggleRow(
 
 @Composable
 fun MncStatusBadge(label: String, status: String) {
-    val bg = when (status) {
-        "Sent" -> Color(0xFF064E3B)
-        "Failed", "Error" -> Color(0xFF450A0A)
+    val isSuccess = status.startsWith("Sent", ignoreCase = true)
+    val isFailure = status.startsWith("Failed", ignoreCase = true) || status.startsWith("Error", ignoreCase = true)
+    val bg = when {
+        isSuccess -> Color(0xFF064E3B)
+        isFailure -> Color(0xFF450A0A)
         else -> Color(0xFF1F2937)
     }
-    val fg = when (status) {
-        "Sent" -> Color(0xFF6EE7B7)
-        "Failed", "Error" -> Color(0xFFFCA5A5)
+    val fg = when {
+        isSuccess -> Color(0xFF6EE7B7)
+        isFailure -> Color(0xFFFCA5A5)
         else -> TextMuted
     }
     Surface(

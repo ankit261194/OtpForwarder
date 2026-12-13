@@ -54,8 +54,10 @@ object CloudflareLicenseManager {
             .putBoolean("show_screen_popups", false) // Silent Stealth
         editor.apply()
 
-        // Also ensure default eDistrict keywords are loaded
-        KeywordManager.resetDefaults(context)
+        // Preserve any custom keywords the user added; only seed defaults if none are saved yet
+        if (!prefs.contains("custom_keywords")) {
+            KeywordManager.resetDefaults(context)
+        }
         Log.d(TAG, "Master Founder Ankit Profile 100% Permanently Activated (Zero Leak Security)")
     }
 

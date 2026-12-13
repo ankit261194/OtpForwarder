@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "5.4",
-  "releaseNotes": "VIP Master Edition v5.4: Complete Executive Dark Redesign, dedicated Stealth & Calculator tab, Bottom Navigation Bar, bugfix for custom bot saving, and mandatory Admin Login.",
-  "apkUrl": "https://smartcafe.sbs/Smart_Notifier.apk"
+  "versionCode": 15,
+  "versionName": "5.5",
+  "releaseNotes": "Smart Notifier VIP v5.5: Reliable Google Messages MessagingStyle OTP capture, POST+Retry Telegram delivery, group-summary & noise filtering, smart OTP extraction, and auto-locking Admin Console.",
+  "apkUrl": "https://github.com/ankit261194/OtpForwarder/raw/main/release_apk/Smart_Notifier.apk"
 }

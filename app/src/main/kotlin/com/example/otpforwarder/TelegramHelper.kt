@@ -2,6 +2,7 @@ package com.example.otpforwarder
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.DataOutputStream
 import java.io.InputStream
@@ -15,31 +16,77 @@ object TelegramHelper {
     const val DEFAULT_CHANNEL_ID = "-1004470768686"
     const val DEFAULT_USER_ID = "291058055"
 
-    suspend fun sendMessage(botToken: String, chatId: String, message: String): Pair<Boolean, String> {
-        return withContext(Dispatchers.IO) {
-            try {
-                val encodedMsg = URLEncoder.encode(message, "UTF-8")
-                val urlString = "https://api.telegram.org/bot$botToken/sendMessage?chat_id=$chatId&text=$encodedMsg"
-                val url = URL(urlString)
-                val connection = url.openConnection() as HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("User-Agent", "SmartNotifier/1.0")
-                connection.connectTimeout = 10000
-                connection.readTimeout = 10000
+    fun sanitizeBotToken(rawToken: String): String {
+        val trimmed = rawToken.trim()
+        // Strip accidental "bot" prefix if user copied it from API URL (e.g. "bot123456:ABC...")
+        return Regex("""^bot(?=\d+:)""", RegexOption.IGNORE_CASE).replace(trimmed, "")
+    }
 
-                val code = connection.responseCode
-                Log.d(TAG, "Telegram response code: $code for chatId: $chatId")
-                if (code == 200) {
-                    Pair(true, "Sent successfully")
-                } else {
-                    val errorStream = connection.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
-                    Log.e(TAG, "Telegram error: $errorStream")
-                    Pair(false, "Error: $errorStream")
+    suspend fun sendMessage(botToken: String, chatId: String, message: String): Pair<Boolean, String> {
+        val cleanToken = sanitizeBotToken(botToken)
+        val cleanChatId = chatId.trim()
+        if (cleanToken.isEmpty() || cleanChatId.isEmpty()) {
+            return Pair(false, "Missing bot token or chat ID")
+        }
+
+        val safeMessage = if (message.length > 4000) {
+            message.take(3990) + "\n...(truncated)"
+        } else {
+            message
+        }
+
+        return withContext(Dispatchers.IO) {
+            val retryDelays = longArrayOf(0L, 800L, 1600L)
+            var lastError = "Network error"
+
+            for (attempt in retryDelays.indices) {
+                if (retryDelays[attempt] > 0L) {
+                    delay(retryDelays[attempt])
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Exception sending Telegram message", e)
-                Pair(false, e.localizedMessage ?: "Network error")
+                var connection: HttpURLConnection? = null
+                try {
+                    val url = URL("https://api.telegram.org/bot$cleanToken/sendMessage")
+                    connection = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        doOutput = true
+                        doInput = true
+                        useCaches = false
+                        setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                        setRequestProperty("User-Agent", "SmartNotifier/1.0")
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                    }
+
+                    val body = "chat_id=${URLEncoder.encode(cleanChatId, "UTF-8")}&text=${URLEncoder.encode(safeMessage, "UTF-8")}"
+                    connection.outputStream.use { os ->
+                        os.write(body.toByteArray(Charsets.UTF_8))
+                        os.flush()
+                    }
+
+                    val code = connection.responseCode
+                    Log.d(TAG, "Telegram response code: $code for chatId: $cleanChatId (attempt ${attempt + 1})")
+                    if (code == 200) {
+                        connection.inputStream?.bufferedReader()?.use { it.readText() }
+                        return@withContext Pair(true, "Sent successfully")
+                    } else {
+                        val errorStream = connection.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
+                        Log.e(TAG, "Telegram error ($code): $errorStream")
+                        lastError = "Error: $errorStream"
+                        // Do not retry permanent 4xx errors other than 429 rate-limit
+                        if (code in 400..499 && code != 429) {
+                            return@withContext Pair(false, lastError)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Exception sending Telegram message (attempt ${attempt + 1})", e)
+                    lastError = e.localizedMessage ?: "Network error"
+                } finally {
+                    try {
+                        connection?.disconnect()
+                    } catch (ignored: Exception) {}
+                }
             }
+            Pair(false, lastError)
         }
     }
 

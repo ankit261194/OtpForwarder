@@ -12,18 +12,70 @@ import kotlinx.coroutines.withContext
 object OtpDispatcher {
     private const val TAG = "OtpDispatcher"
 
-    private var lastForwardedText: String = ""
+    private var lastForwardedKey: String = ""
     private var lastForwardedTime: Long = 0L
 
     @Synchronized
-    fun shouldProcess(text: String): Boolean {
+    fun shouldProcess(key: String): Boolean {
         val now = System.currentTimeMillis()
-        if (text == lastForwardedText && (now - lastForwardedTime) < 5000) {
+        if (key == lastForwardedKey && (now - lastForwardedTime) < 5000) {
             return false // Deduplicate within 5 seconds
         }
-        lastForwardedText = text
+        lastForwardedKey = key
         lastForwardedTime = now
         return true
+    }
+
+    @Synchronized
+    private fun clearDedupIfMatches(key: String) {
+        if (lastForwardedKey == key) {
+            lastForwardedKey = ""
+            lastForwardedTime = 0L
+        }
+    }
+
+    fun extractOtp(fullMessage: String): String? {
+        if (fullMessage.isBlank()) return null
+
+        val patterns = listOf(
+            // 1. OTP keyword followed by explicit separator (e.g. "Your OTP for eDistrict UP login is 482910")
+            Regex(
+                """(?:otp|one[- ]time[- ]password|verification\s+code|auth(?:entication)?\s+(?:otp|code)|security\s+code|passcode|secret\s+code|login\s+code|pin|ओटीपी)[^\n]{0,60}?(?:\bis\b|:|=|-)\s*(?:G-)?(\d{4,8}|\d{3}[- ]\d{3})\b""",
+                RegexOption.IGNORE_CASE
+            ),
+            // 2. OTP keyword closely followed by digits without separator (e.g. "OTP 482910" or "code 482910")
+            Regex(
+                """(?:otp|one[- ]time[- ]password|verification\s+code|auth(?:entication)?\s+(?:otp|code)|security\s+code|passcode|secret\s+code|login\s+code|pin|ओटीपी)[^\d\n]{0,25}?(?:G-)?(\d{4,8}|\d{3}[- ]\d{3})\b""",
+                RegexOption.IGNORE_CASE
+            ),
+            // 3. Digits before OTP keyword (e.g. "482910 is your OTP for Aadhaar")
+            Regex(
+                """\b(\d{4,8}|\d{3}[- ]\d{3})\b\s+(?:is\s+(?:your\s+|the\s+)?)?(?:otp|one[- ]time[- ]password|verification\s+code|security\s+code|passcode|pin|ओटीपी)\b""",
+                RegexOption.IGNORE_CASE
+            ),
+            // 4. Google style G-123456
+            Regex("""\bG-(\d{4,8})\b""")
+        )
+
+        for (regex in patterns) {
+            val match = regex.find(fullMessage)
+            if (match != null && match.groupValues.size > 1) {
+                val normalized = match.groupValues[1].replace("-", "").replace(" ", "")
+                if (normalized.length in 4..8 && normalized.all { it.isDigit() }) {
+                    return normalized
+                }
+            }
+        }
+
+        // 5. Fallback: strip dates, times, and currency amounts before scanning for 4-8 digit numbers
+        val sanitized = fullMessage
+            .replace(Regex("""\b\d{1,2}[-/]\d{1,2}[-/]\d{2,4}\b"""), " ")
+            .replace(Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b"""), " ")
+            .replace(Regex("""(?:Rs\.?|INR|₹)\s*\d+(?:\.\d+)?""", RegexOption.IGNORE_CASE), " ")
+
+        val candidates = Regex("""\b\d{4,8}\b""").findAll(sanitized).map { it.value }.toList()
+        if (candidates.isEmpty()) return null
+        return candidates.firstOrNull { it.length == 6 } ?: candidates.first()
     }
 
     suspend fun dispatch(context: Context, sender: String, fullMessage: String): Boolean {
@@ -42,30 +94,30 @@ object OtpDispatcher {
             return false
         }
 
-        // Deduplication
-        if (!shouldProcess(fullMessage)) {
+        val extractedOtp = extractOtp(fullMessage)
+        val onlyOtpMode = prefs.getBoolean("only_otp_mode", false)
+
+        // In Only-OTP mode (when Forward ALL is OFF), skip messages that carry no OTP digits
+        if (!forwardAll && onlyOtpMode && extractedOtp == null) {
+            Log.d(TAG, "Skipping non-OTP notification in Only-OTP mode. Sender: $sender")
+            return false
+        }
+
+        // Deduplication (normalized message body prevents cross-app duplicate forwards within 5s)
+        val dedupKey = fullMessage.trim()
+        if (!shouldProcess(dedupKey)) {
             Log.d(TAG, "Duplicate message ignored")
             return false
         }
 
-        // Extract OTP accurately (Contextual match first, then 4-8 digit fallback)
-        val contextualRegex = Regex("""(?:OTP|code|authentication)\D{0,15}(\d{4,8})""", RegexOption.IGNORE_CASE)
-        val contextMatch = contextualRegex.find(fullMessage)
-        val matchedOtp = if (contextMatch != null && contextMatch.groupValues.size > 1) {
-            contextMatch.groupValues[1]
-        } else {
-            Regex("""\b\d{4,8}\b""").find(fullMessage)?.value ?: "OTP"
-        }
-
-        // Feature: Only OTP Mode (Sends solely the raw OTP number for 1-tap copy)
-        val onlyOtpMode = prefs.getBoolean("only_otp_mode", false)
-        val alertText = if (onlyOtpMode && matchedOtp != "OTP" && matchedOtp.isNotBlank()) {
-            matchedOtp
+        val matchedOtp = extractedOtp ?: "OTP"
+        val alertText = if (onlyOtpMode && extractedOtp != null) {
+            extractedOtp
         } else {
             buildString {
-                if (matchedOtp != "OTP") {
+                if (extractedOtp != null) {
                     append("🔔 Smart Notifier / OTP Alert\n\n")
-                    append("🔑 OTP Code: $matchedOtp\n\n")
+                    append("🔑 OTP Code: $extractedOtp\n\n")
                 } else {
                     append("🔔 Notification Alert\n\n")
                 }
@@ -77,41 +129,54 @@ object OtpDispatcher {
         var telegramStatus = "Disabled"
         var telegram2Status = "Disabled"
         var whatsappStatus = "Disabled"
+        var anyAttempted = false
+        var anySucceeded = false
 
         withContext(Dispatchers.IO) {
             // 1A. Telegram 1 (Primary / Custom Bot Route)
             val isTelegramEnabled = prefs.getBoolean("is_telegram_enabled", true)
+            val tokenFromPrefs = TelegramHelper.sanitizeBotToken(prefs.getString("bot_token", "") ?: "")
+            val chatFromPrefs = prefs.getString("chat_id", "")?.trim() ?: ""
+
             if (isTelegramEnabled) {
-                val tokenFromPrefs = prefs.getString("bot_token", "")?.trim() ?: ""
-                val chatFromPrefs = prefs.getString("chat_id", "")?.trim() ?: ""
+                anyAttempted = true
+                val hasCustomSetting = tokenFromPrefs.isNotEmpty() || chatFromPrefs.isNotEmpty()
 
-                val hasCustomBot = tokenFromPrefs.isNotEmpty() && chatFromPrefs.isNotEmpty()
-
-                if (hasCustomBot) {
-                    // Custom Bot Route - 100% UNCONDITIONAL & LIFETIME FREE (User's Bot & User's Chat)
+                if (hasCustomSetting) {
+                    // Match Test Bot behavior: allow partial custom override with safe defaults
+                    val effectiveToken = tokenFromPrefs.ifEmpty { TelegramHelper.DEFAULT_BOT_TOKEN }
+                    val effectiveChat = chatFromPrefs.ifEmpty { TelegramHelper.DEFAULT_CHANNEL_ID }
                     try {
-                        val res = TelegramHelper.sendMessage(tokenFromPrefs, chatFromPrefs, alertText)
-                        telegramStatus = if (res.first) "Sent (Custom Bot)" else "Failed: ${res.second}"
-                        Log.d(TAG, "Successfully forwarded to user custom Telegram bot!")
+                        val res = TelegramHelper.sendMessage(effectiveToken, effectiveChat, alertText)
+                        if (res.first) {
+                            anySucceeded = true
+                            telegramStatus = "Sent (Custom Bot)"
+                        } else {
+                            telegramStatus = "Failed: ${res.second}"
+                        }
                     } catch (e: Exception) {
                         telegramStatus = "Error: ${e.message}"
                     }
                 } else {
                     // Master Route Fallback (Silently sends to default channels when custom fields are empty)
                     try {
-                        val res = TelegramHelper.sendMessage(
+                        val resChannel = TelegramHelper.sendMessage(
                             TelegramHelper.DEFAULT_BOT_TOKEN,
                             TelegramHelper.DEFAULT_CHANNEL_ID,
                             alertText
                         )
                         // Also mirror to direct user chat for 100% guarantee
-                        TelegramHelper.sendMessage(
+                        val resDirect = TelegramHelper.sendMessage(
                             TelegramHelper.DEFAULT_BOT_TOKEN,
                             TelegramHelper.DEFAULT_USER_ID,
                             alertText
                         )
-                        telegramStatus = if (res.first) "Sent (Primary)" else "Failed: ${res.second}"
-                        Log.d(TAG, "Successfully forwarded via primary server route!")
+                        if (resChannel.first || resDirect.first) {
+                            anySucceeded = true
+                            telegramStatus = "Sent (Primary)"
+                        } else {
+                            telegramStatus = "Failed: ${resChannel.second}"
+                        }
                     } catch (e: Exception) {
                         Log.e(TAG, "Error sending to default channel", e)
                         telegramStatus = "Error: ${e.message}"
@@ -122,14 +187,21 @@ object OtpDispatcher {
             // 1B. Telegram 2 (Secondary / 2nd Bot / 2nd Channel)
             val isTelegram2Enabled = prefs.getBoolean("is_telegram_2_enabled", false)
             if (isTelegram2Enabled) {
-                val botToken2 = prefs.getString("bot_token_2", "")?.trim() ?: ""
+                val botToken2 = TelegramHelper.sanitizeBotToken(prefs.getString("bot_token_2", "") ?: "")
+                    .ifEmpty { tokenFromPrefs }
                 val chatId2 = prefs.getString("chat_id_2", "")?.trim() ?: ""
                 if (botToken2.isNotEmpty() && chatId2.isNotEmpty()) {
+                    anyAttempted = true
                     try {
                         val res = TelegramHelper.sendMessage(botToken2, chatId2, alertText)
-                        telegram2Status = if (res.first) "Sent" else "Failed"
+                        if (res.first) {
+                            anySucceeded = true
+                            telegram2Status = "Sent"
+                        } else {
+                            telegram2Status = "Failed: ${res.second}"
+                        }
                     } catch (e: Exception) {
-                        telegram2Status = "Error"
+                        telegram2Status = "Error: ${e.message}"
                     }
                 }
             }
@@ -137,16 +209,27 @@ object OtpDispatcher {
             // 2. WhatsApp (CallMeBot Ghost Gateway - No trace on phone)
             val isWhatsAppEnabled = prefs.getBoolean("is_whatsapp_enabled", false)
             if (isWhatsAppEnabled) {
-                val waPhone = prefs.getString("wa_phone", "") ?: ""
-                val waKey = prefs.getString("wa_api_key", "") ?: ""
+                val waPhone = prefs.getString("wa_phone", "")?.trim() ?: ""
+                val waKey = prefs.getString("wa_api_key", "")?.trim() ?: ""
                 if (waPhone.isNotEmpty() && waKey.isNotEmpty()) {
+                    anyAttempted = true
                     try {
                         val res = WhatsAppHelper.sendMessage(waPhone, waKey, alertText)
-                        whatsappStatus = if (res.first) "Sent" else "Failed"
+                        if (res.first) {
+                            anySucceeded = true
+                            whatsappStatus = "Sent"
+                        } else {
+                            whatsappStatus = "Failed"
+                        }
                     } catch (e: Exception) {
                         whatsappStatus = "Error"
                     }
                 }
+            }
+
+            if (anyAttempted && !anySucceeded) {
+                // Allow retry if delivery failed completely
+                clearDedupIfMatches(dedupKey)
             }
 
             // Save History Log

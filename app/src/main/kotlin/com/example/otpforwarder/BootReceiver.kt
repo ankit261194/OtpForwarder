@@ -14,6 +14,7 @@ class BootReceiver : BroadcastReceiver() {
         try {
             val prefs = PrefsHelper.getPrefs(context)
             val isEnabled = prefs.getBoolean("is_enabled", true)
+            OtpNotificationListener.requestRebindIfPermitted(context)
             Log.d(TAG, "Direct Boot initialized successfully. Forwarder enabled: $isEnabled")
         } catch (e: Exception) {
             Log.e(TAG, "Error in BootReceiver init", e)
