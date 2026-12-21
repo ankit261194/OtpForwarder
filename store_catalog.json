@@ -233,9 +233,9 @@
       "name": "Smart Notifier",
       "tagline": "24/7 Ghost OTP & Notification Forwarder",
       "description": "Automates SMS, Banking, and eDistrict OTP forwarding to Telegram and WhatsApp in real-time. Features 100% ghost stealth, battery optimization exemption, zero delay, and direct boot awareness.",
-      "versionName": "5.5",
-      "versionCode": 15,
-      "sizeBytes": 8282013,
+      "versionName": "5.6",
+      "versionCode": 16,
+      "sizeBytes": 8282145,
       "sizeDisplay": "7.9 MB",
       "category": "Security & SMS",
       "rating": 4.9,
@@ -243,14 +243,14 @@
       "iconUrl": "https://raw.githubusercontent.com/ankit261194/OtpForwarder/main/assets/icons/com_smartnotifier_app.png",
       "bannerUrl": "",
       "downloadUrl": "https://github.com/ankit261194/OtpForwarder/raw/main/release_apk/Smart_Notifier.apk",
-      "sha256": "12b774c4e24dc86e5115ece8a6c21be8d2791982bc2fefcf161ddb7583b4614d",
+      "sha256": "cc683775bd3439fefbed03a27c8da23e3b8a91746a923f8cfe5399d6f744ec6d",
       "isFeatured": true,
       "isVip": false,
       "changelog": [
-        "Google Messages MessagingStyle (EXTRA_MESSAGES) OTP extraction & auto-rebind",
-        "POST + automatic retry Telegram delivery & partial custom Bot/Chat ID route fix",
-        "Group-summary & generic noise filtering + smart OTP regex (v5.5)",
-        "Auto-locking Admin Console on app background + removed exposed bottom Admin tab"
+        "Added SmsReceiver (RECEIVE_SMS) fallback for Android 15/16 OTP notification protection",
+        "Eliminated foreground 60fps animation CPU/ANR bug on dashboard",
+        "Added cache-busting, jsDelivr fallback & clear error reporting to Check for Updates",
+        "Clean Forward ALL / Filter Mode pill layout + auto-locking Admin Console"
       ],
       "screenshots": [
         "https://raw.githubusercontent.com/ankit261194/OtpForwarder/main/assets/icons/com_smartnotifier_app.png"

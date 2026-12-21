@@ -29,6 +29,7 @@ data class UpdateCheckResult(
 object AppUpdater {
     private const val TAG = "AppUpdater"
     private const val VERSION_JSON_URL = "https://raw.githubusercontent.com/ankit261194/OtpForwarder/main/version.json"
+    private const val VERSION_JSON_FALLBACK_URL = "https://cdn.jsdelivr.net/gh/ankit261194/OtpForwarder@main/version.json"
     const val DEFAULT_UPDATE_URL = "https://github.com/ankit261194/OtpForwarder/raw/main/release_apk/Smart_Notifier.apk"
 
     fun getCurrentVersionCode(context: Context): Int {
@@ -53,54 +54,63 @@ object AppUpdater {
     }
 
     suspend fun checkForUpdate(context: Context): UpdateCheckResult = withContext(Dispatchers.IO) {
-        try {
-            val url = URL(VERSION_JSON_URL)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 10000
-            connection.readTimeout = 10000
-            connection.setRequestProperty("User-Agent", "SmartNotifier/1.0")
+        val localVersionCode = getCurrentVersionCode(context)
+        val localVersionName = getCurrentVersionName(context)
+        val urls = listOf(VERSION_JSON_URL, VERSION_JSON_FALLBACK_URL)
+        var lastError: String? = null
 
-            if (connection.responseCode == 200) {
-                val jsonText = connection.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(jsonText)
-                val remoteVersionCode = json.optInt("versionCode", 1)
-                val remoteVersionName = json.optString("versionName", "1.0")
-                val releaseNotes = json.optString("releaseNotes", "New performance and stability improvements")
-                val apkUrl = json.optString("apkUrl", DEFAULT_UPDATE_URL)
+        for (baseUrl in urls) {
+            var connection: HttpURLConnection? = null
+            try {
+                val url = URL("$baseUrl?t=${System.currentTimeMillis()}")
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate")
+                    setRequestProperty("Pragma", "no-cache")
+                    setRequestProperty("User-Agent", "SmartNotifier/1.0")
+                }
 
-                val localVersionCode = getCurrentVersionCode(context)
-                val localVersionName = getCurrentVersionName(context)
+                val code = connection.responseCode
+                if (code == 200) {
+                    val jsonText = connection.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(jsonText)
+                    val remoteVersionCode = json.optInt("versionCode", 1)
+                    val remoteVersionName = json.optString("versionName", "1.0")
+                    val releaseNotes = json.optString("releaseNotes", "New performance and stability improvements")
+                    val apkUrl = json.optString("apkUrl", DEFAULT_UPDATE_URL)
 
-                val hasUpdate = remoteVersionCode > localVersionCode
+                    val hasUpdate = remoteVersionCode > localVersionCode
 
-                UpdateCheckResult(
-                    hasUpdate = hasUpdate,
-                    currentVersion = localVersionName,
-                    latestVersion = remoteVersionName,
-                    releaseNotes = releaseNotes,
-                    apkUrl = apkUrl
-                )
-            } else {
-                UpdateCheckResult(
-                    hasUpdate = false,
-                    currentVersion = getCurrentVersionName(context),
-                    latestVersion = getCurrentVersionName(context),
-                    releaseNotes = "",
-                    apkUrl = DEFAULT_UPDATE_URL,
-                    errorMessage = "Server responded with HTTP ${connection.responseCode}"
-                )
+                    return@withContext UpdateCheckResult(
+                        hasUpdate = hasUpdate,
+                        currentVersion = localVersionName,
+                        latestVersion = remoteVersionName,
+                        releaseNotes = releaseNotes,
+                        apkUrl = apkUrl
+                    )
+                } else {
+                    lastError = "Server responded with HTTP $code"
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error checking update from $baseUrl", e)
+                lastError = e.localizedMessage ?: "Network error"
+            } finally {
+                try {
+                    connection?.disconnect()
+                } catch (ignored: Exception) {}
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error checking update", e)
-            UpdateCheckResult(
-                hasUpdate = false,
-                currentVersion = getCurrentVersionName(context),
-                latestVersion = getCurrentVersionName(context),
-                releaseNotes = "",
-                apkUrl = DEFAULT_UPDATE_URL,
-                errorMessage = e.localizedMessage ?: "Network error"
-            )
         }
+
+        UpdateCheckResult(
+            hasUpdate = false,
+            currentVersion = localVersionName,
+            latestVersion = localVersionName,
+            releaseNotes = "",
+            apkUrl = DEFAULT_UPDATE_URL,
+            errorMessage = lastError ?: "Unable to reach update server"
+        )
     }
 
     suspend fun downloadAndInstall(

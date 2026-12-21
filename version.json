@@ -1,6 +1,6 @@
 {
-  "versionCode": 15,
-  "versionName": "5.5",
-  "releaseNotes": "Smart Notifier VIP v5.5: Reliable Google Messages MessagingStyle OTP capture, POST+Retry Telegram delivery, group-summary & noise filtering, smart OTP extraction, and auto-locking Admin Console.",
+  "versionCode": 16,
+  "versionName": "5.6",
+  "releaseNotes": "Smart Notifier VIP v5.6: Added SmsReceiver (RECEIVE_SMS) fallback for Android 15/16 OTP protection, fixed foreground CPU/ANR bug, improved Check for Updates with cache-busting & CDN fallback, and cleaned dashboard layout.",
   "apkUrl": "https://github.com/ankit261194/OtpForwarder/raw/main/release_apk/Smart_Notifier.apk"
 }

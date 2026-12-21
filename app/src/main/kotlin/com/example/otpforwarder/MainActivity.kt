@@ -89,30 +89,28 @@ val LuxuryDarkColorScheme = darkColorScheme(
 
 @Composable
 fun PulsingRadarDot() {
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "alpha"
-    )
     Box(
         modifier = Modifier
             .size(10.dp)
             .clip(CircleShape)
-            .background(AccentEmerald.copy(alpha = alpha))
-    )
+            .background(AccentEmerald.copy(alpha = 0.25f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(AccentEmerald)
+        )
+    }
 }
 
 class MainActivity : ComponentActivity() {
 
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
+    private val permissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
-        // Notification permission handled
+        // Runtime permissions handled
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -153,12 +151,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestAppPermissions() {
-        // NotificationListener is 100% sufficient for reading SMS and all app OTP notifications.
-        // We only request POST_NOTIFICATIONS on Android 13+ for status alerts.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
+        val needed = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECEIVE_SMS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isNotEmpty()) {
+            permissionsLauncher.launch(needed.toTypedArray())
         }
     }
 }
@@ -749,6 +752,8 @@ fun MainScreenContent(
                         if (res.hasUpdate) {
                             updateResult = res
                             showUpdateDialog = true
+                        } else if (!res.errorMessage.isNullOrBlank()) {
+                            Toast.makeText(context, "❌ Update check failed: ${res.errorMessage}", Toast.LENGTH_LONG).show()
                         } else {
                             Toast.makeText(context, "✅ App already latest version (v${res.currentVersion}) par hai!", Toast.LENGTH_LONG).show()
                         }
@@ -1757,13 +1762,26 @@ fun ServicesTab(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PulsingRadarDot()
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("⚡ Forward ALL Notifications", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AccentGold)
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "⚡ Forward ALL Notifications",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = AccentGold,
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        color = if (forwardAll) Color(0xFF064E3B) else Color(0xFF1E293B),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
                         Text(
                             text = if (forwardAll) "• ALL ON" else "• FILTER MODE",
-                            fontSize = 10.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (forwardAll) AccentEmerald else TextSecondary
+                            color = if (forwardAll) AccentEmerald else TextSecondary,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                     Spacer(modifier = Modifier.height(2.dp))
